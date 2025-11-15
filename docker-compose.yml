@@ -1,0 +1,66 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: iot-sentinel-db
+    environment:
+      POSTGRES_USER: iot_user
+      POSTGRES_PASSWORD: secure_password_123
+      POSTGRES_DB: iot_sentinel
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - iot-sentinel-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U iot_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Backend API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: iot-sentinel-api
+    environment:
+      DATABASE_URL: postgresql://iot_user:secure_password_123@postgres:5432/iot_sentinel
+      SECRET_KEY: your-secret-key-change-in-production
+      ALLOWED_ORIGINS: http://localhost:3000,http://frontend:3000
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+    networks:
+      - iot-sentinel-network
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+  # Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: iot-sentinel-web
+    ports:
+      - "3000:3000"
+    environment:
+      REACT_APP_API_URL: http://backend:8000
+    depends_on:
+      - backend
+    networks:
+      - iot-sentinel-network
+    command: npm start
+
+volumes:
+  postgres_data:
+
+networks:
+  iot-sentinel-network:
+    driver: bridge
